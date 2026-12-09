@@ -1,5 +1,5 @@
 import { SYSTEM_ID } from "../config";
-import { validAmount } from "../rules/survival";
+import { repairHp, validAmount } from "../rules/survival";
 import { warn } from "./ui";
 
 const DELETED_MAX = "-=max";
@@ -17,12 +17,10 @@ function createdHpPatch(system: unknown): Record<string, unknown> | undefined {
   const attributes = asRecord(asRecord(system)?.attributes);
   const hp = asRecord(attributes?.hp);
   if (!hp) return undefined;
-  const value = validAmount(hp.value) ? hp.value : 0;
-  const max = validAmount(hp.max) && hp.max > 0 ? hp.max : value;
-  const clamped = Math.min(value, max);
+  const repaired = repairHp(hp);
   const patch: Record<string, unknown> = {};
-  if (hp.value !== clamped) patch["system.attributes.hp.value"] = clamped;
-  if (hp.max !== max) patch["system.attributes.hp.max"] = max;
+  if (hp.value !== repaired.value) patch["system.attributes.hp.value"] = repaired.value;
+  if (hp.max !== repaired.max) patch["system.attributes.hp.max"] = repaired.max;
   return Object.keys(patch).length > 0 ? patch : undefined;
 }
 

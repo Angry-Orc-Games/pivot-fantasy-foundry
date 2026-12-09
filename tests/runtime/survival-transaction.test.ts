@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isSurvivalWrite } from "../../src/runtime/actor-guards";
-import { readSurvival, runSurvivalTransaction } from "../../src/runtime/survival-transaction";
+import { readSurvival } from "../../src/rules/survival";
+import { runSurvivalTransaction } from "../../src/runtime/survival-transaction";
 import { inMemoryCharacter } from "../helpers/in-memory-actor";
 
 afterEach(() => {
@@ -16,7 +17,7 @@ describe("Survival transaction", () => {
       extra: { "system.magic.mp.value": 3 },
     }));
     expect(result.outcome).toBe("updated");
-    expect(readSurvival(actor)).toMatchObject({ hp: 4, status: "alive" });
+    expect(readSurvival(actor.system)).toMatchObject({ hp: 4, status: "alive" });
     expect(actor.system.magic).toEqual({ mp: { value: 3 } });
     expect(update).toHaveBeenCalledTimes(1);
     expect(isSurvivalWrite(update.mock.calls[0]?.[1])).toBe(true);
@@ -27,7 +28,7 @@ describe("Survival transaction", () => {
     const result = await runSurvivalTransaction(actor, (state) => ({ next: { ...state, hp: 4 } }));
     expect(result.outcome).toBe("denied");
     expect(result.after).toBeUndefined();
-    expect(readSurvival(actor).hp).toBe(10);
+    expect(readSurvival(actor.system).hp).toBe(10);
   });
 
   it("treats an update that resolves empty because nothing changed as updated", async () => {
@@ -41,7 +42,7 @@ describe("Survival transaction", () => {
     const actor = inMemoryCharacter({ hp: 0, status: "alive", failures: 1 });
     const result = await runSurvivalTransaction(actor, (state) => ({ next: state }));
     expect(result.before).toMatchObject({ status: "dying", failures: 0 });
-    expect(readSurvival(actor).status).toBe("dying");
+    expect(readSurvival(actor.system).status).toBe("dying");
   });
 
   it("holds the lock across the change, then releases it", async () => {
@@ -81,7 +82,7 @@ describe("Survival transaction", () => {
       return { next: { ...state, hp: 9 } };
     });
     expect(survival.outcome).toBe("changed");
-    expect(readSurvival(actor).hp).toBe(6);
+    expect(readSurvival(actor.system).hp).toBe(6);
 
     let pool = 2;
     const watched = await runSurvivalTransaction(
@@ -125,8 +126,8 @@ describe("Survival transaction", () => {
   it("is the only way to change a Character's survival fields", async () => {
     const actor = inMemoryCharacter({ hp: 10 });
     await actor.update({ "system.attributes.hp.value": 2 });
-    expect(readSurvival(actor).hp).toBe(10);
+    expect(readSurvival(actor.system).hp).toBe(10);
     await runSurvivalTransaction(actor, (state) => ({ next: { ...state, hp: 2 } }));
-    expect(readSurvival(actor).hp).toBe(2);
+    expect(readSurvival(actor.system).hp).toBe(2);
   });
 });

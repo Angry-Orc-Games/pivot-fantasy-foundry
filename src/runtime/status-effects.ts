@@ -1,4 +1,4 @@
-import { effectiveSurvival, type SurvivalState, type SurvivalStatus } from "../rules/survival";
+import { effectiveSurvival, readSurvival, type SurvivalState } from "../rules/survival";
 
 /**
  * Foundry VTT core status effect IDs for Unconscious and Dead.
@@ -68,19 +68,7 @@ export async function updateTokenStatusEffects(
   // Only the active GM should sync effects to avoid multi-client races
   if (game?.users?.activeGM?.isSelf !== true) return;
 
-  const hp = actor.system?.attributes?.hp;
-  const status = (actor.system?.attributes?.deathSaves?.status ?? "unconfirmed") as SurvivalStatus;
-
-  const desiredStatuses = new Set(
-    deriveStatusEffects({
-      hp: hp?.value ?? 0,
-      max: hp?.max ?? 0,
-      temp: 0,
-      successes: 0,
-      failures: 0,
-      status,
-    }),
-  );
+  const desiredStatuses = new Set(deriveStatusEffects(readSurvival(actor.system)));
 
   // Find existing system-managed status effects ONLY
   // Never delete GM- or module-created effects that happen to use unconscious/dead status ids
