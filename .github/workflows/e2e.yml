@@ -70,7 +70,6 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-    environment: foundry-e2e
     steps:
       - name: Checkout workflow commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -82,10 +81,9 @@ jobs:
 
       - name: Check Foundry secrets
         env:
-          HAVE_ADMIN: ${{ secrets.FOUNDRY_ADMIN_KEY != '' }}
           HAVE_LICENSE: ${{ secrets.FOUNDRY_LICENSE_KEY != '' }}
-          HAVE_CACHE: ${{ secrets.FOUNDRY_RELEASE_CACHE_URL != '' }}
-          HAVE_SHA: ${{ secrets.FOUNDRY_RELEASE_SHA256 != '' }}
+          HAVE_CACHE: ${{ secrets.FOUNDRY_DIST_URL != '' }}
+          HAVE_SHA: ${{ secrets.FOUNDRY_DIST_SHA256 != '' }}
         run: bash trusted-gate/scripts/ci/e2e-gate.sh secrets
 
   plan:
@@ -122,7 +120,6 @@ jobs:
     if: needs.gate.outputs.ok == 'true' && needs.plan.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment: foundry-e2e
     permissions:
       contents: read
     strategy:
@@ -141,23 +138,11 @@ jobs:
         id: recheck
         run: bash scripts/ci/e2e-gate.sh license
 
-      - name: Setup Node
+      - name: Setup Node and install trusted dependencies
         if: steps.recheck.outputs.ok == 'true'
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        uses: ./.github/actions/setup-node-deps
         with:
-          node-version: 20
-          cache: npm
-
-      - name: Install trusted dependencies
-        if: steps.recheck.outputs.ok == 'true'
-        env:
-          GITHUB_TOKEN: ""
-          GH_TOKEN: ""
-          ACTIONS_RUNTIME_TOKEN: ""
-          ACTIONS_RUNTIME_URL: ""
-          ACTIONS_RESULTS_URL: ""
-          ACTIONS_CACHE_URL: ""
-        run: npm ci
+          node-version: "20"
 
       - name: Checkout system under test
         if: steps.recheck.outputs.ok == 'true'
@@ -210,13 +195,12 @@ jobs:
         env:
           GITHUB_TOKEN: ""
           GH_TOKEN: ""
-          FOUNDRY_ADMIN_KEY: ${{ secrets.FOUNDRY_ADMIN_KEY }}
           FOUNDRY_LICENSE_KEY: ${{ secrets.FOUNDRY_LICENSE_KEY }}
         run: node scripts/ci/scan-e2e-artifacts.mjs system.json system.zip
 
       - name: Upload packaged system
         if: steps.recheck.outputs.ok == 'true' && steps.scan.outcome == 'success'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: e2e-package-${{ matrix.target.name }}
           path: |
@@ -234,7 +218,6 @@ jobs:
     permissions:
       contents: read
       actions: read
-    environment: foundry-e2e
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -249,11 +232,19 @@ jobs:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
+            /.github/actions/
             /scripts/
             /e2e/
             /foundry/
             /package.json
             /package-lock.json
+
+      - name: Generate throwaway Foundry admin password
+        run: |
+          # Local container only; never an Actions secret. Masked and passed to later steps.
+          key=$(openssl rand -hex 24)
+          echo "::add-mask::${key}"
+          echo "FOUNDRY_ADMIN_KEY=${key}" >> "$GITHUB_ENV"
 
       - name: Recheck the license gate
         id: recheck
@@ -263,27 +254,17 @@ jobs:
         id: creds
         if: steps.recheck.outputs.ok == 'true'
         env:
-          HAVE_ADMIN: ${{ secrets.FOUNDRY_ADMIN_KEY != '' }}
           HAVE_LICENSE: ${{ secrets.FOUNDRY_LICENSE_KEY != '' }}
-          HAVE_CACHE: ${{ secrets.FOUNDRY_RELEASE_CACHE_URL != '' }}
-          HAVE_SHA: ${{ secrets.FOUNDRY_RELEASE_SHA256 != '' }}
+          HAVE_CACHE: ${{ secrets.FOUNDRY_DIST_URL != '' }}
+          HAVE_SHA: ${{ secrets.FOUNDRY_DIST_SHA256 != '' }}
         run: bash trusted-gate/scripts/ci/e2e-gate.sh secrets
 
-      - name: Setup Node
+      - name: Setup Node and install trusted dependencies
         if: steps.recheck.outputs.ok == 'true' && steps.creds.outputs.available == 'true'
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        uses: ./trusted-gate/.github/actions/setup-node-deps
         with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: trusted-gate/package-lock.json
-
-      - name: Install trusted dependencies
-        if: steps.recheck.outputs.ok == 'true' && steps.creds.outputs.available == 'true'
-        working-directory: trusted-gate
-        env:
-          GITHUB_TOKEN: ""
-          GH_TOKEN: ""
-        run: npm ci
+          node-version: "20"
+          working-directory: trusted-gate
 
       - name: Install Playwright browser
         if: steps.recheck.outputs.ok == 'true' && steps.creds.outputs.available == 'true'
@@ -295,7 +276,7 @@ jobs:
 
       - name: Download packaged system
         if: steps.recheck.outputs.ok == 'true' && steps.creds.outputs.available == 'true'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: e2e-package-${{ matrix.target.name }}
           path: package-artifact
@@ -312,10 +293,9 @@ jobs:
         env:
           GITHUB_TOKEN: ""
           GH_TOKEN: ""
-          FOUNDRY_ADMIN_KEY: ${{ secrets.FOUNDRY_ADMIN_KEY }}
           FOUNDRY_LICENSE_KEY: ${{ secrets.FOUNDRY_LICENSE_KEY }}
-          FOUNDRY_RELEASE_CACHE_URL: ${{ secrets.FOUNDRY_RELEASE_CACHE_URL }}
-          FOUNDRY_RELEASE_SHA256: ${{ secrets.FOUNDRY_RELEASE_SHA256 }}
+          FOUNDRY_RELEASE_CACHE_URL: ${{ secrets.FOUNDRY_DIST_URL }}
+          FOUNDRY_RELEASE_SHA256: ${{ secrets.FOUNDRY_DIST_SHA256 }}
           PIVOT_REQUIRE_RELEASE_SHA256: "1"
           PIVOT_FOUNDRY_TARGET: e2e
           PIVOT_E2E_SUBJECT: ${{ matrix.target.sha }}
@@ -367,13 +347,12 @@ jobs:
         env:
           GITHUB_TOKEN: ""
           GH_TOKEN: ""
-          FOUNDRY_ADMIN_KEY: ${{ secrets.FOUNDRY_ADMIN_KEY }}
           FOUNDRY_LICENSE_KEY: ${{ secrets.FOUNDRY_LICENSE_KEY }}
         run: node scripts/ci/scan-e2e-artifacts.mjs playwright-report test-results .foundry/instances/*/diagnostics system.json system.zip artifact-identity.json "e2e-result/${{ matrix.target.name }}.json"
 
       - name: Upload tested artifact
         if: success() && steps.scan.outcome == 'success' && steps.recheck.outputs.ok == 'true' && steps.creds.outputs.available == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: pivot-foundry-e2e-${{ matrix.target.name }}
           path: |
@@ -385,7 +364,7 @@ jobs:
 
       - name: Upload sanitized diagnostics
         if: failure() && steps.scan.outcome == 'success' && steps.recheck.outputs.ok == 'true' && steps.creds.outputs.available == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: pivot-foundry-e2e-${{ matrix.target.name }}-diagnostics
           path: |
@@ -397,7 +376,7 @@ jobs:
 
       - name: Upload E2E result
         if: (always() || cancelled()) && steps.scan.outcome == 'success'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: e2e-result-${{ matrix.target.name }}
           path: trusted-gate/e2e-result/${{ matrix.target.name }}.json

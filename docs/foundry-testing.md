@@ -5,6 +5,10 @@ There are two layers:
 1. **Repository checks** — lint, format, types, Vitest, build, audit. No Foundry license.
 2. **Browser acceptance** — Playwright/Chromium against a real Foundry v14 server that installed the packaged `system.zip`.
 
+## Reading a failed Join
+
+Foundry's markup changes between builds (14.367 turned the user `<select>` into a text field) and is only visible in a live run. A failed `joinAs` appends `Join screen controls: ...`, the opening tags of the inputs, selects and buttons on the page, to its error. Password values are dropped. Read that line before changing a selector.
+
 ## Repository checks
 
 From the repository root, on Node 20 or 22:
@@ -16,6 +20,8 @@ npm run package:system
 ```
 
 `npm run verify` does not start Foundry and does not prove browser behavior.
+
+Editing `.github/workflows/`? Read the workflow-structure paragraph in [deployment.md](deployment.md#implemented-github-workflows) first: `tests/ci/*` pin workflow text, and job names are branch-protection checks.
 
 ## Packaged E2E
 
@@ -37,6 +43,8 @@ cp .env.foundry.local.example .env.foundry.local
 npx playwright install chromium
 npm run foundry:e2e
 ```
+
+Run `npm run foundry:doctor` first. If it reports `Missing .env.foundry.local` and no `FOUNDRY_*` variables are set, the E2E cannot run: report it as not run, not as passed, and say which evidence stands in (CI, nightly, or local-only).
 
 Missing credentials, a wrong Foundry version, a missing browser, or a world that is not this package fail with a non-zero exit code. The suite never attaches to an unrelated running server.
 

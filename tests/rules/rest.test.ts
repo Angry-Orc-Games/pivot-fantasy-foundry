@@ -7,9 +7,9 @@ import {
   applyShortRestMpRecovery,
   applyShortRestPoolSpend,
   calculateMagicAbilityModifier,
+  canRest,
   parsePoolSpends,
 } from "../../src/rules/rest";
-import { buildLongRestUpdate } from "../../src/runtime/rest-dialogs";
 import enJson from "../../lang/en.json";
 
 describe("applyShortRestPoolSpend", () => {
@@ -250,35 +250,26 @@ describe("calculateMagicAbilityModifier", () => {
   });
 });
 
-describe("buildLongRestUpdate", () => {
-  it("always clears temp HP to 0", () => {
-    const update = buildLongRestUpdate(10, 3, 5);
-    expect(update["system.attributes.hp.temp"]).toBe(0);
+describe("canRest", () => {
+  const state = {
+    hp: 0,
+    max: 20,
+    temp: 0,
+    successes: 0,
+    failures: 0,
+    status: "dying" as const,
+  };
+
+  it("lets a Dying, Stable, or Conscious Character rest", () => {
+    expect(canRest(state)).toBe(true);
+    expect(canRest({ ...state, status: "stable" })).toBe(true);
+    expect(canRest({ ...state, hp: 5, status: "alive" })).toBe(true);
   });
 
-  it("passes through HP from result", () => {
-    const update = buildLongRestUpdate(25, 4, 8);
-    expect(update["system.attributes.hp.value"]).toBe(25);
-  });
-
-  it("passes through Pool from result", () => {
-    const update = buildLongRestUpdate(10, 7, 5);
-    expect(update["system.resources.pool.value"]).toBe(7);
-  });
-
-  it("passes through MP from result unchanged", () => {
-    const update = buildLongRestUpdate(10, 3, 12);
-    expect(update["system.magic.mp.value"]).toBe(12);
-  });
-
-  it("builds correct update for typical long rest", () => {
-    const update = buildLongRestUpdate(20, 5, 10);
-    expect(update).toEqual({
-      "system.attributes.hp.value": 20,
-      "system.resources.pool.value": 5,
-      "system.magic.mp.value": 10,
-      "system.attributes.hp.temp": 0,
-    });
+  it("refuses a Dead, Unconfirmed, or inconsistent Character", () => {
+    expect(canRest({ ...state, status: "dead" })).toBe(false);
+    expect(canRest({ ...state, status: "unconfirmed" })).toBe(false);
+    expect(canRest({ ...state, hp: 25, status: "alive" })).toBe(false);
   });
 });
 
@@ -365,5 +356,19 @@ describe("Short Rest dialog string formatting", () => {
       // Restore original global state
       (globalThis as { game?: unknown }).game = originalGlobalThis;
     }
+  });
+});
+
+describe("parsePoolSpends cancel / non-string", () => {
+  it("returns null for undefined without throwing", () => {
+    expect(parsePoolSpends(undefined as unknown as string, 3)).toBe(null);
+  });
+
+  it("returns null for null without throwing", () => {
+    expect(parsePoolSpends(null as unknown as string, 3)).toBe(null);
+  });
+
+  it("returns null for non-string number without throwing", () => {
+    expect(parsePoolSpends(1 as unknown as string, 3)).toBe(null);
   });
 });

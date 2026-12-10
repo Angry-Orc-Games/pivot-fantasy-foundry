@@ -2,6 +2,9 @@ import type { AbilityKey } from "./rules/character-derived";
 
 export const SYSTEM_ID = "pivot-fantasy";
 
+/** Update options that mark a write as a Survival transaction or a world migration. */
+export const SURVIVAL_WRITE_OPTIONS = { [SYSTEM_ID]: { survivalWrite: true } } as const;
+
 export const abilities: Array<{ key: AbilityKey; label: string; short: string }> = [
   { key: "str", label: "Strength", short: "STR" },
   { key: "dex", label: "Dexterity", short: "DEX" },
@@ -56,18 +59,5 @@ export const featureCategories = [
   "bodyModification",
   "other",
 ];
-
-export const weaponCategories = [
-  "meleeLight",
-  "meleeMedium",
-  "meleeHeavy",
-  "meleeTwoHandedHeavy",
-  "bows",
-  "crossbows",
-  "thrown",
-  "improvised",
-] as const;
-
-export const armourCategories = ["light", "medium", "heavy", "shield", "helmet", "other"] as const;
 
 export const hitDice = ["d4", "d6", "d8", "d10", "d12"] as const;

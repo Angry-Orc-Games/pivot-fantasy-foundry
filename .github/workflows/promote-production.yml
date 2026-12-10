@@ -14,6 +14,7 @@ permissions:
   contents: read
   actions: read
   statuses: read
+  checks: read
 
 concurrency:
   group: foundry-production
@@ -39,25 +40,18 @@ jobs:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
+            /.github/actions/
             /scripts/
             /e2e/
             /foundry/
             /package.json
             /package-lock.json
 
-      - name: Setup Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+      - name: Setup Node and install dependencies
+        uses: ./trusted-gate/.github/actions/setup-node-deps
         with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: trusted-gate/package-lock.json
-
-      - name: Install dependencies
-        working-directory: trusted-gate
-        env:
-          GITHUB_TOKEN: ""
-          GH_TOKEN: ""
-        run: npm ci
+          node-version: "20"
+          working-directory: trusted-gate
 
       - name: Verify the staging run
         env:
@@ -66,7 +60,7 @@ jobs:
         run: bash trusted-gate/scripts/ci/promote-source.sh run
 
       - name: Download staging-accepted artifact
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: pivot-foundry-staging-accepted
           path: package-artifact
@@ -75,6 +69,14 @@ jobs:
 
       - name: Accept the packaged files
         run: bash trusted-gate/scripts/ci/accept-artifact.sh package-artifact trusted-gate system.json system.zip artifact-identity.json
+
+      - name: Require a green nightly Foundry E2E on the packaged commit
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # require-nightly.sh reads GITHUB_SHA; point it at the commit that built the zip.
+          GITHUB_SHA=$(jq -er '.commit' package-artifact/artifact-identity.json) \
+            bash trusted-gate/scripts/ci/require-nightly.sh
 
       - name: Read package version
         id: package-version
@@ -95,40 +97,16 @@ jobs:
         working-directory: trusted-gate
         env:
           PIVOT_PRODUCTION_MANIFEST_URL: ${{ secrets.PIVOT_PRODUCTION_MANIFEST_URL }}
-        run: |
-          set -o pipefail
-          URL="${PIVOT_PRODUCTION_MANIFEST_URL:-https://foundry.angryorcgames.com/systems/pivot-fantasy/system.json}"
-          manifest=$(mktemp)
-          if ! curl -fsS --max-time 30 -o "$manifest" "$URL"; then
-            echo "::error::Could not read the production manifest."
-            exit 1
-          fi
-          node --input-type=module -e '
-            import { readFileSync } from "node:fs";
-            const data = readFileSync(process.argv[1], "utf8");
-            if (!data.trim()) {
-              console.error("Production manifest was empty.");
-              process.exit(1);
-            }
-            const current = JSON.parse(data);
-            const next = JSON.parse(readFileSync("system.json", "utf8"));
-            const minimum = String(next.compatibility?.minimum ?? "");
-            const major = minimum.match(/^(\d+)(?:\.\d+)*$/);
-            if (minimum && (!major || Number(major[1]) > 14)) {
-              console.error("Refusing to promote a package that requires Foundry newer than 14 without a separate runtime upgrade.");
-              process.exit(4);
-            }
-            console.log("Current production package", current.version || "unknown", "->", next.version);
-          ' "$manifest"
+        run: node scripts/ci/check-production-compat.mjs
 
       - name: Deploy exact artifact to production
         env:
-          FOUNDRY_DEPLOY_SSH_HOST: ${{ secrets.FOUNDRY_DEPLOY_SSH_HOST }}
-          FOUNDRY_DEPLOY_SSH_USER: ${{ secrets.FOUNDRY_DEPLOY_SSH_USER }}
+          FOUNDRY_DEPLOY_SSH_HOST: ${{ vars.FOUNDRY_DEPLOY_SSH_HOST }}
+          FOUNDRY_DEPLOY_SSH_USER: ${{ vars.FOUNDRY_DEPLOY_SSH_USER }}
           FOUNDRY_DEPLOY_SSH_KEY: ${{ secrets.FOUNDRY_DEPLOY_SSH_KEY }}
-          FOUNDRY_DEPLOY_TARGET_DIR: ${{ secrets.FOUNDRY_DEPLOY_TARGET_DIR }}
-          FOUNDRY_DEPLOY_BACKUP_DIR: ${{ secrets.FOUNDRY_DEPLOY_BACKUP_DIR }}
-          FOUNDRY_DEPLOY_SERVICE: ${{ secrets.FOUNDRY_DEPLOY_SERVICE }}
+          FOUNDRY_DEPLOY_TARGET_DIR: ${{ vars.FOUNDRY_DEPLOY_TARGET_DIR }}
+          FOUNDRY_DEPLOY_BACKUP_DIR: ${{ vars.FOUNDRY_DEPLOY_BACKUP_DIR }}
+          FOUNDRY_DEPLOY_SERVICE: ${{ vars.FOUNDRY_DEPLOY_SERVICE }}
           PIVOT_DEPLOY_PUBLIC_URL: https://foundry.angryorcgames.com
           PIVOT_STAGING_ARTIFACT_SHA256: ${{ steps.staging-bytes.outputs.sha256 }}
         working-directory: trusted-gate
@@ -146,30 +124,8 @@ jobs:
           PIVOT_PACKAGE_VERSION: ${{ steps.package-version.outputs.version }}
           PIVOT_PRODUCTION_MANIFEST_URL: ${{ secrets.PIVOT_PRODUCTION_MANIFEST_URL }}
         run: |
-          set -o pipefail
-          URL="${PIVOT_PRODUCTION_MANIFEST_URL:-https://foundry.angryorcgames.com/systems/pivot-fantasy/system.json}"
-          export WANT="${PIVOT_PACKAGE_VERSION:?}"
-          for _ in $(seq 1 36); do
-            if curl -fsS --max-time 10 "$PIVOT_FOUNDRY_BASE_URL/api/status" | node -e '
-              let d=""; process.stdin.on("data", c => d += c); process.stdin.on("end", () => {
-                if (!d.trim()) process.exit(1);
-                const s = JSON.parse(d);
-                process.exit(s.active === true ? 0 : 1);
-              });'; then
-              if curl -fsS --max-time 10 "$URL" | node -e '
-                let d=""; process.stdin.on("data", c => d += c); process.stdin.on("end", () => {
-                  if (!d.trim()) process.exit(1);
-                  const manifest = JSON.parse(d);
-                  process.exit(manifest.version === process.env.WANT ? 0 : 1);
-                });'; then
-                echo "Production is serving ${WANT}."
-                exit 0
-              fi
-            fi
-            sleep 5
-          done
-          echo "::error::Production did not serve the promoted package within 180s."
-          exit 1
+          URL="${PIVOT_PRODUCTION_MANIFEST_URL:-$PIVOT_FOUNDRY_BASE_URL/systems/pivot-fantasy/system.json}"
+          bash trusted-gate/scripts/ci/wait-for-foundry.sh Production "$URL" "${PIVOT_PACKAGE_VERSION:?}"
 
       - name: Non-destructive production health check
         working-directory: trusted-gate

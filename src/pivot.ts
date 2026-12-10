@@ -1,5 +1,7 @@
-import { guardHpMaximum } from "./runtime/actor-guards";
+import { correctCreatedHp, guardCharacterHpWrite, guardHpMaximum } from "./runtime/actor-guards";
+import { registerMpClampHooks } from "./runtime/mp-clamp";
 import { initializeSurvival } from "./migrations/m002";
+import { initializeEquippedMarker } from "./migrations/m008";
 import { installHealthChatHook } from "./runtime/health-dialog";
 import {
   updateTokenStatusEffects,
@@ -38,15 +40,22 @@ function hasNestedProperty(obj: unknown, path: string): boolean {
 export function registerPivotFantasySystem(runtime: PivotRegistrationRuntime): void {
   installHealthChatHook(runtime.Hooks);
   runtime.Hooks.on?.("preCreateActor", initializeSurvival);
+  runtime.Hooks.on?.("preCreateItem", initializeEquippedMarker);
+  runtime.Hooks.on?.("preCreateActor", linkCharacterPrototypeToken);
+  runtime.Hooks.on?.("preCreateActor", correctCreatedHp);
   runtime.Hooks.on?.("preUpdateActor", guardHpMaximum);
+  runtime.Hooks.on?.("preUpdateActor", guardCharacterHpWrite);
+  registerMpClampHooks(runtime.Hooks);
 
   // Sync token status effects after HP or death state changes
   // Foundry passes nested changes object: {system: {attributes: {hp: {value}}}}
   runtime.Hooks.on?.("updateActor", (actor: unknown, changes: Record<string, unknown>) => {
     const hpChanged = hasNestedProperty(changes, "system.attributes.hp.value");
     const statusChanged = hasNestedProperty(changes, "system.attributes.deathSaves.status");
+    // A max change can make Conscious at 0 HP effectively Dying.
+    const maxChanged = hasNestedProperty(changes, "system.attributes.hp.max");
 
-    if (hpChanged || statusChanged) {
+    if (hpChanged || statusChanged || maxChanged) {
       const globals = globalThis as { game?: unknown };
       void updateTokenStatusEffects(
         actor as Parameters<typeof updateTokenStatusEffects>[0],
@@ -158,7 +167,7 @@ export function registerPivotFantasySystem(runtime: PivotRegistrationRuntime): v
     console.log("Pivot Fantasy | Initialized character sheet system");
   });
 
-  runtime.Hooks.once("ready", () => {
+  runtime.Hooks.once("ready", async () => {
     const globals = globalThis as typeof globalThis & {
       game?: WorldMigrationGame;
       ui?: {
@@ -170,15 +179,21 @@ export function registerPivotFantasySystem(runtime: PivotRegistrationRuntime): v
       };
     };
 
-    void runWorldMigrations({
-      game: globals.game,
-      notify: (level, message) => {
-        globals.ui?.notifications?.[level]?.(message);
-      },
-      log: (message, ...details) => {
-        console.warn(message, ...details);
-      },
-    });
+    // Finish migrating before syncing token icons, so the sync reads migrated data and the
+    // migration's own writes cannot land after it.
+    try {
+      await runWorldMigrations({
+        game: globals.game,
+        notify: (level, message) => {
+          globals.ui?.notifications?.[level]?.(message);
+        },
+        log: (message, ...details) => {
+          console.warn(message, ...details);
+        },
+      });
+    } catch (error) {
+      console.error("Pivot Fantasy | World migrations failed", error);
+    }
 
     // Sync effects for all existing characters on world load
     // This ensures dying/dead actors already in the world show the right icons
@@ -194,6 +209,35 @@ export function registerPivotFantasySystem(runtime: PivotRegistrationRuntime): v
       }
     }
   });
+}
+
+function linkCharacterPrototypeToken(
+  actor: {
+    type?: string;
+    updateSource?: (data: Record<string, unknown>) => unknown;
+  },
+  data?: unknown,
+): void {
+  if (actor.type !== "character" || !actor.updateSource) return;
+  if (creationSpecifiesActorLink(data)) return;
+  actor.updateSource({ "prototypeToken.actorLink": true });
+}
+
+function creationSpecifiesActorLink(data: unknown): boolean {
+  if (typeof data !== "object" || data === null || Array.isArray(data)) return false;
+  const utils = (
+    globalThis as {
+      foundry?: {
+        utils?: {
+          expandObject?: (object: object) => object;
+          hasProperty?: (object: object, key: string) => boolean;
+        };
+      };
+    }
+  ).foundry?.utils;
+  const expanded = utils?.expandObject?.(data) ?? data;
+  if (utils?.hasProperty) return utils.hasProperty(expanded, "prototypeToken.actorLink");
+  return hasNestedProperty(expanded, "prototypeToken.actorLink");
 }
 
 const pivotGlobals = globalThis as PivotGlobals & {

@@ -3,13 +3,28 @@ import {
   CURRENT_SCHEMA_VERSION,
   LEGACY_SCHEMA_VERSION,
   SCHEMA_MIGRATION_ID,
+  SHEET_V2_SCHEMA_VERSION,
 } from "../rules/schema-version";
 
 export { CURRENT_SCHEMA_VERSION, LEGACY_SCHEMA_VERSION, SCHEMA_MIGRATION_ID };
 
+export interface MigrationNotice {
+  key: "PIVOT.Migration.FieldRepaired" | "PIVOT.Migration.FieldInvalid";
+  field: string;
+  from: string;
+  to?: string;
+}
+
 export type MigrationPlan =
-  | { ok: true; changed: false }
-  | { ok: true; changed: true; update: Record<string, unknown> }
+  | { ok: true; changed: false; notices?: readonly MigrationNotice[]; log?: string }
+  | {
+      ok: true;
+      changed: true;
+      update: Record<string, unknown>;
+      notices?: readonly MigrationNotice[];
+      diff?: false;
+      log?: string;
+    }
   | { ok: false; error: string };
 
 export function planActorMigration(storedSystem: unknown): MigrationPlan {
@@ -32,7 +47,7 @@ function planDocumentMigration(storedSystem: unknown, kind: "actor" | "item"): M
   if (version === "invalid") {
     return { ok: false, error: "schemaVersion is not a finite integer >= 0" };
   }
-  if (version > CURRENT_SCHEMA_VERSION) {
+  if (version > CURRENT_SCHEMA_VERSION && version !== SHEET_V2_SCHEMA_VERSION) {
     return {
       ok: false,
       error: `schemaVersion ${version} is newer than supported version ${CURRENT_SCHEMA_VERSION}`,
@@ -44,7 +59,7 @@ function planDocumentMigration(storedSystem: unknown, kind: "actor" | "item"): M
     if (!effectsResult.ok) return effectsResult;
   }
 
-  if (version === CURRENT_SCHEMA_VERSION) {
+  if (version === CURRENT_SCHEMA_VERSION || version === SHEET_V2_SCHEMA_VERSION) {
     return { ok: true, changed: false };
   }
 
