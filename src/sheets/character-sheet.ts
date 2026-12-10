@@ -1,4 +1,3 @@
-import { readSurvival } from "../runtime/survival-transaction";
 import { clearTempHpDialog, correctSurvivalDialog, deathSaveDialog } from "../runtime/death-saves";
 import { tempHpDialog } from "../runtime/health-dialog";
 import { damageRollDialog } from "../runtime/damage-roll";
@@ -10,7 +9,7 @@ import { resolveActiveCombat, selectInitiativeCombatant } from "../rules/combat"
 import { craftingAbility } from "../rules/part7-skills";
 import { primaryAbilityWarnings } from "../rules/primary-abilities";
 import { applyChatMessageMode, presentRenderedDialog } from "../runtime/ui";
-import { effectiveSurvival } from "../rules/survival";
+import { readEffectiveSurvival } from "../rules/survival";
 import {
   type AbilityKey,
   calculateAttackSummary,
@@ -442,7 +441,7 @@ export function prepareCharacterSheetContext(
   const abilityMods = Object.fromEntries(
     abilities.map(({ key }) => [key, derived.abilities[key].mod]),
   ) as Record<AbilityKey, number>;
-  const survival = effectiveSurvival(readSurvival(actor));
+  const survival = readEffectiveSurvival(actor.system);
 
   // Helper to format signed numbers
   const formatSigned = (value: number): string => (value >= 0 ? `+${value}` : String(value));
