@@ -1,10 +1,9 @@
 import { SURVIVAL_WRITE_OPTIONS } from "../config";
 import {
-  effectiveSurvival,
-  SURVIVAL_STATUSES,
+  readEffectiveSurvival,
+  readSurvival,
   validateSurvival,
   type SurvivalState,
-  type SurvivalStatus,
 } from "../rules/survival";
 import { runtime } from "./ui";
 
@@ -16,28 +15,6 @@ export interface SurvivalActor {
   isOwner?: boolean;
   system: Record<string, unknown>;
   update?: (data: Record<string, unknown>, options?: Record<string, unknown>) => Promise<unknown>;
-}
-
-export function readSurvival(actor: SurvivalActor): SurvivalState {
-  const attributes = actor.system.attributes as
-    | {
-        hp?: { value?: number; max?: number; temp?: number };
-        deathSaves?: { successes?: number; failures?: number; status?: string };
-      }
-    | undefined;
-  const hp = attributes?.hp;
-  const saves = attributes?.deathSaves;
-  const status = saves?.status;
-  return {
-    hp: hp?.value ?? 0,
-    max: hp?.max ?? 0,
-    temp: hp?.temp ?? 0,
-    successes: saves?.successes ?? 0,
-    failures: saves?.failures ?? 0,
-    status: SURVIVAL_STATUSES.includes(status as SurvivalStatus)
-      ? (status as SurvivalStatus)
-      : "unconfirmed",
-  };
 }
 
 function survivalUpdate(s: SurvivalState): Record<string, unknown> {
@@ -113,9 +90,9 @@ export async function runSurvivalTransaction(
   if (busy.has(uuid)) return { outcome: "busy" };
   busy.add(uuid);
   try {
-    const snapshot = (): string => JSON.stringify([readSurvival(actor), options.watch?.()]);
+    const snapshot = (): string => JSON.stringify([readSurvival(actor.system), options.watch?.()]);
     const taken = snapshot();
-    const before = effectiveSurvival(readSurvival(actor));
+    const before = readEffectiveSurvival(actor.system);
     let requested: SurvivalChange | null;
     try {
       requested = await change(before);

@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { readSurvival, runSurvivalTransaction } from "../../src/runtime/survival-transaction";
+import { runSurvivalTransaction } from "../../src/runtime/survival-transaction";
 import { longRestDialog, shortRestDialog } from "../../src/runtime/rest-dialogs";
-import type { SurvivalStatus } from "../../src/rules/survival";
+import { readSurvival, type SurvivalStatus } from "../../src/rules/survival";
 import { inMemoryCharacter, type InMemoryActor } from "../helpers/in-memory-actor";
 
 const progressClose = vi.hoisted(() => vi.fn());
@@ -59,7 +59,12 @@ function poolOf(actor: InMemoryActor) {
 it("short rest heals a Dying character back to Conscious with counters reset", async () => {
   const { actor } = setup(0, "dying", [{ poolSpendsRaw: "1", inDanger: false }]);
   await shortRestDialog(actor);
-  expect(readSurvival(actor)).toMatchObject({ hp: 3, status: "alive", successes: 0, failures: 0 });
+  expect(readSurvival(actor.system)).toMatchObject({
+    hp: 3,
+    status: "alive",
+    successes: 0,
+    failures: 0,
+  });
   expect(poolOf(actor)).toBe(1);
 });
 
@@ -73,7 +78,7 @@ it("long rest refuses to resurrect a Dead character", async () => {
 it("long rest writes full HP with a consistent status and clears temp HP", async () => {
   const { actor } = setup(0, "stable", [{ safeAndComfortable: true }]);
   await longRestDialog(actor);
-  expect(readSurvival(actor)).toMatchObject({ hp: 20, temp: 0, status: "alive" });
+  expect(readSurvival(actor.system)).toMatchObject({ hp: 20, temp: 0, status: "alive" });
 });
 
 it("does not overwrite damage that lands while the rest dialog is open", async () => {

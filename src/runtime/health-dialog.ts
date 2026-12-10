@@ -1,8 +1,12 @@
 import { SYSTEM_ID } from "../config";
 import type { DamagePayload } from "./damage-roll";
-import { applyHealth, effectiveSurvival, validAmount, type HealthKind } from "../rules/survival";
 import {
-  readSurvival,
+  applyHealth,
+  readEffectiveSurvival,
+  validAmount,
+  type HealthKind,
+} from "../rules/survival";
+import {
   runSurvivalTransaction,
   type SurvivalActor,
   type SurvivalOutcome,
@@ -190,7 +194,7 @@ export function targetPreviewRow(
   const name = escapeHtml(healthTargetLabel(actor));
   if (actor.isOwner !== true)
     return `<label><input type="checkbox" disabled>${name} — ${escapeHtml(localize("denied"))}</label>`;
-  const current = effectiveSurvival(readSurvival(actor));
+  const current = readEffectiveSurvival(actor.system);
   let state = current;
   if (pending && validAmount(pending.amount)) {
     try {

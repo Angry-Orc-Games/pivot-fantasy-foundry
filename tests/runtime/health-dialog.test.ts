@@ -7,7 +7,7 @@ import {
   targetPreviewRow,
   uniqueHealthTargets,
 } from "../../src/runtime/health-dialog";
-import { readSurvival } from "../../src/runtime/survival-transaction";
+import { readSurvival } from "../../src/rules/survival";
 import { inMemoryCharacter } from "../helpers/in-memory-actor";
 it("requires complete validated message flags, rejecting DOM-like amounts and invalid payloads", () => {
   const valid = {
@@ -132,7 +132,7 @@ it("checks ownership and continues after uncertain failures without retry", asyn
     "duplicate",
     "duplicate",
   ]);
-  expect(readSurvival(a)).toMatchObject({ hp: 7, temp: 0 });
+  expect(readSurvival(a.system)).toMatchObject({ hp: 7, temp: 0 });
 });
 
 it("lets a rejected rule be applied again once it can succeed", async () => {
@@ -140,7 +140,7 @@ it("lets a rejected rule be applied again once it can succeed", async () => {
   const tx = new HealthApplications();
   expect((await tx.apply("temp", [a], "temp", 4))[0]?.outcome).toBe("failed");
   expect((await tx.apply("temp", [a], "temp", 4, false, "replace"))[0]?.outcome).toBe("updated");
-  expect(readSurvival(a).temp).toBe(4);
+  expect(readSurvival(a.system).temp).toBe(4);
 });
 
 it("blocks overlapping applications before asynchronous update returns", async () => {
@@ -158,8 +158,8 @@ it("blocks overlapping applications before asynchronous update returns", async (
   release();
   await first;
   expect(update).toHaveBeenCalledTimes(1);
-  expect(readSurvival(a).hp).toBe(10);
-  expect(readSurvival(a).temp).toBe(1);
+  expect(readSurvival(a.system).hp).toBe(10);
+  expect(readSurvival(a.system).temp).toBe(1);
 });
 
 it("revalidates the message immediately before each target write", async () => {
