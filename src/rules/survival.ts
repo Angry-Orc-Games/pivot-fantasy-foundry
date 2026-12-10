@@ -12,6 +12,35 @@ export type HealthKind = "damage" | "healing" | "temp";
 export function validAmount(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
+interface StoredSurvivalSystem {
+  attributes?: {
+    hp?: { value?: number; max?: number; temp?: number };
+    deathSaves?: { successes?: number; failures?: number; status?: string };
+  };
+}
+
+/**
+ * The Survival state as stored on a Character's `system` data. A missing field reads as 0
+ * (status "unconfirmed"). A present but non-numeric amount is kept as is, so validation
+ * refuses it instead of the reader turning it into a real 0 HP.
+ */
+export function readSurvival(system: unknown): SurvivalState {
+  const attributes = (system as StoredSurvivalSystem | undefined)?.attributes;
+  const hp = attributes?.hp;
+  const saves = attributes?.deathSaves;
+  const status = saves?.status;
+  return {
+    hp: hp?.value ?? 0,
+    max: hp?.max ?? 0,
+    temp: hp?.temp ?? 0,
+    successes: saves?.successes ?? 0,
+    failures: saves?.failures ?? 0,
+    status: SURVIVAL_STATUSES.includes(status as SurvivalStatus)
+      ? (status as SurvivalStatus)
+      : "unconfirmed",
+  };
+}
+
 /**
  * Effective survival state: align a stale HP / status pair before it is shown or changed.
  * Dying or Stable above 0 HP is leftover from a heal that did not clear status, so the
@@ -26,6 +55,20 @@ export function effectiveSurvival(source: SurvivalState): SurvivalState {
     return { ...source, status: "dying", successes: 0, failures: 0 };
   }
   return source;
+}
+/** The stored Survival state with a stale HP / status pairing aligned (see effectiveSurvival). */
+export function readEffectiveSurvival(system: unknown): SurvivalState {
+  return effectiveSurvival(readSurvival(system));
+}
+
+/**
+ * Repair a new Character's HP pair: an invalid value reads as 0, an invalid or zero maximum
+ * becomes the value, and the value never exceeds the maximum.
+ */
+export function repairHp(hp: { value?: unknown; max?: unknown }): { value: number; max: number } {
+  const value = validAmount(hp.value) ? hp.value : 0;
+  const max = validAmount(hp.max) && hp.max > 0 ? hp.max : value;
+  return { value: Math.min(value, max), max };
 }
 export function validateSurvival(s: SurvivalState): void {
   if (
