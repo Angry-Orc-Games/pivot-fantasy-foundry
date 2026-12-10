@@ -1,12 +1,8 @@
 import { abilities, canonicalSkills } from "../config";
+import { weaponCategories } from "../rules/item-choices";
 import { CURRENT_SCHEMA_VERSION } from "../rules/schema-version";
 import { abilityModifier } from "../rules/modifiers";
-import {
-  effectiveSurvival,
-  SURVIVAL_STATUSES,
-  type SurvivalState,
-  type SurvivalStatus,
-} from "../rules/survival";
+import { effectiveSurvival, readSurvival } from "../rules/survival";
 import { aggregateCharacterEffects, collectEmbeddedItemEffects } from "../rules/effects";
 import { characterMpMaximum, clampMp } from "../rules/resources";
 import {
@@ -75,18 +71,8 @@ export function createPivotCharacterDataModel(foundry: FoundryRuntime): TypeData
       clampDisplayedMp(selfAsRecord, itemList);
       const saves = attrs.deathSaves as
         { status?: string; successes?: number; failures?: number } | undefined;
-      const hp = attrs.hp as { value?: number; max?: number; temp?: number } | undefined;
       if (saves) {
-        const stored: SurvivalState = {
-          hp: typeof hp?.value === "number" ? hp.value : 0,
-          max: typeof hp?.max === "number" ? hp.max : 0,
-          temp: typeof hp?.temp === "number" ? hp.temp : 0,
-          successes: typeof saves.successes === "number" ? saves.successes : 0,
-          failures: typeof saves.failures === "number" ? saves.failures : 0,
-          status: SURVIVAL_STATUSES.includes(saves.status as SurvivalStatus)
-            ? (saves.status as SurvivalStatus)
-            : "unconfirmed",
-        };
+        const stored = readSurvival({ attributes: attrs });
         const reconciled = effectiveSurvival(stored);
         if (
           reconciled.status !== stored.status ||
@@ -220,16 +206,15 @@ export function createPivotCharacterDataModel(foundry: FoundryRuntime): TypeData
           }),
           shields: booleanField(fields, { required: true, initial: false }),
           instruments: arrayField(fields, stringField(fields, { required: true, initial: "" })),
-          weapons: schemaField(fields, {
-            meleeLight: booleanField(fields, { required: true, initial: false }),
-            meleeMedium: booleanField(fields, { required: true, initial: false }),
-            meleeHeavy: booleanField(fields, { required: true, initial: false }),
-            meleeTwoHandedHeavy: booleanField(fields, { required: true, initial: false }),
-            bows: booleanField(fields, { required: true, initial: false }),
-            crossbows: booleanField(fields, { required: true, initial: false }),
-            thrown: booleanField(fields, { required: true, initial: false }),
-            improvised: booleanField(fields, { required: true, initial: false }),
-          }),
+          weapons: schemaField(
+            fields,
+            Object.fromEntries(
+              weaponCategories.map((entry) => [
+                entry.id,
+                booleanField(fields, { required: true, initial: false }),
+              ]),
+            ),
+          ),
         }),
         currency: schemaField(fields, {
           gp: numberField(fields, { required: true, integer: true, min: 0, initial: 0 }),

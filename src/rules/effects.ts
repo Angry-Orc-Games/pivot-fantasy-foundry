@@ -1,5 +1,11 @@
-import { abilities, canonicalSkills, weaponCategories } from "../config";
+import { abilities, canonicalSkills, SYSTEM_ID } from "../config";
 import { type AbilityKey, abilityKeys, type DerivedEffectBonuses } from "./character-derived";
+import {
+  emptyWeaponTraining,
+  isWeaponCategoryId,
+  weaponCategories,
+  type WeaponCategoryId,
+} from "./item-choices";
 
 export const armourProficiencyCategories = ["light", "medium", "heavy", "shield"] as const;
 export const effectRuleTypes = [
@@ -15,7 +21,7 @@ export const effectRuleTypes = [
 ] as const;
 
 export type ArmourProficiencyCategory = (typeof armourProficiencyCategories)[number];
-export type WeaponCategory = (typeof weaponCategories)[number];
+export type WeaponCategory = WeaponCategoryId;
 export type EffectRuleType = (typeof effectRuleTypes)[number];
 
 export type EffectRule =
@@ -55,7 +61,6 @@ export const EFFECT_TYPE_LABEL_KEYS: Record<EffectRuleType, string> = {
 };
 
 const canonicalSkillIds = new Set(canonicalSkills.map((skill) => skill.id));
-const weaponCategorySet = new Set<string>(weaponCategories);
 const armourProficiencySet = new Set<string>(armourProficiencyCategories);
 const abilityKeySet = new Set<string>(abilityKeys);
 
@@ -72,16 +77,7 @@ export function emptyCharacterEffectSummary(): CharacterEffectSummary {
     skillBonuses: {},
     armourProficiencies: { light: false, medium: false, heavy: false },
     shieldProficiency: false,
-    weaponProficiencies: {
-      meleeLight: false,
-      meleeMedium: false,
-      meleeHeavy: false,
-      meleeTwoHandedHeavy: false,
-      bows: false,
-      crossbows: false,
-      thrown: false,
-      improvised: false,
-    },
+    weaponProficiencies: emptyWeaponTraining(),
     acBonus: 0,
     initiativeBonus: 0,
     speedBonus: 0,
@@ -241,7 +237,7 @@ function hasAmount(effect: EffectRule): effect is Extract<EffectRule, { amount: 
 }
 
 export function collectEmbeddedItemEffects(
-  items: readonly { type?: unknown; system?: unknown }[],
+  items: readonly { type?: unknown; system?: unknown; flags?: unknown }[],
 ): CountedEffect[] {
   const effects: CountedEffect[] = [];
   for (const item of items) {
@@ -255,7 +251,7 @@ export function collectEmbeddedItemEffects(
 }
 
 export function abilityScoreSources(
-  items: readonly { name?: unknown; type?: unknown; system?: unknown }[],
+  items: readonly { name?: unknown; type?: unknown; system?: unknown; flags?: unknown }[],
 ): AbilityScoreSource[] {
   const tagged: Array<AbilityScoreSource & { gear: boolean }> = [];
   for (const item of items) {
@@ -287,7 +283,7 @@ export function abilityScoreSources(
 }
 
 function countedItemEffects(
-  item: { name?: unknown; type?: unknown; system?: unknown } | null | undefined,
+  item: { name?: unknown; type?: unknown; system?: unknown; flags?: unknown } | null | undefined,
 ): { gear: boolean; effects: EffectRule[] } | undefined {
   if (!item || typeof item !== "object") return undefined;
   const system = item.system;
@@ -301,8 +297,26 @@ function countedItemEffects(
   if (effects.length === 0) return undefined;
   warnUnknownItemType(item);
   const collapsed = collapseSameKeyEffects(item, effects, itemLabel(item));
-  if (gear && system.equipped !== true) return undefined;
+  if (gear && system.equipped !== true && !isUnmigratedGear(item)) return undefined;
   return { gear, effects: collapsed };
+}
+
+/**
+ * Weapons and equipment that predate the equipped switch have no M008 marker and read as
+ * unequipped through the schema default. M008 equips such gear when it has effects, so count it
+ * as equipped until that migration has written, otherwise bonuses vanish (and live MP is clamped
+ * to the lower maximum) between load and the GM's migration finishing.
+ */
+function isUnmigratedGear(item: { type?: unknown; flags?: unknown }): boolean {
+  if (item.type !== "weapon" && item.type !== "equipment") return false;
+  const flags = item.flags;
+  if (typeof flags !== "object" || flags === null) return false;
+  const scope = (flags as Record<string, unknown>)[SYSTEM_ID];
+  return !(
+    typeof scope === "object" &&
+    scope !== null &&
+    (scope as { m008?: unknown }).m008 === true
+  );
 }
 
 function isAlwaysOnItem(type: unknown): boolean {
@@ -506,7 +520,11 @@ export function describeEffectRule(effect: EffectRule): { typeLabelKey: string; 
     case "armourProficiency":
       return { typeLabelKey, detail: armourProficiencyLabel(effect.category) };
     case "weaponProficiency":
-      return { typeLabelKey, detail: weaponProficiencyLabel(effect.category) };
+      return {
+        typeLabelKey,
+        detail:
+          weaponCategories.find((entry) => entry.id === effect.category)?.label ?? effect.category,
+      };
     case "acBonus":
     case "initiativeBonus":
     case "speedBonus":
@@ -529,27 +547,6 @@ function armourProficiencyLabel(category: ArmourProficiencyCategory): string {
   }
 }
 
-function weaponProficiencyLabel(category: WeaponCategory): string {
-  switch (category) {
-    case "meleeLight":
-      return "Melee: Light";
-    case "meleeMedium":
-      return "Melee: Medium";
-    case "meleeHeavy":
-      return "Melee: Heavy";
-    case "meleeTwoHandedHeavy":
-      return "Melee: 2-Handed";
-    case "bows":
-      return "Bows";
-    case "crossbows":
-      return "Crossbows";
-    case "thrown":
-      return "Thrown Weapons";
-    case "improvised":
-      return "Improvised";
-  }
-}
-
 function requireAbilityKey(value: unknown): AbilityKey {
   if (typeof value === "string" && abilityKeySet.has(value)) return value as AbilityKey;
   throw new Error(`Unknown ability: ${String(value)}`);
@@ -568,7 +565,7 @@ function requireArmourProficiencyCategory(value: unknown): ArmourProficiencyCate
 }
 
 function requireWeaponCategory(value: unknown): WeaponCategory {
-  if (typeof value === "string" && weaponCategorySet.has(value)) return value as WeaponCategory;
+  if (isWeaponCategoryId(value)) return value;
   throw new Error(`Unknown weapon category: ${String(value)}`);
 }
 

@@ -14,6 +14,7 @@ Run these from the repository root:
 - Format check: `npm run format:check`
 - Build Foundry runtime: `npm run build`
 - Validate package: `npm run package:system`
+- Lint workflows (Linux x86_64, network): `npm run lint:workflows`
 - Foundry env diagnostics: `npm run foundry:doctor`
 - Persistent Foundry v14 world: `npm run foundry:up` / `foundry:status` / `foundry:logs` / `foundry:down`
 - Packaged browser E2E: `npm run foundry:e2e`
@@ -30,14 +31,14 @@ Read [CODING_STANDARDS.md](CODING_STANDARDS.md) before writing or reviewing code
 
 ## Brownfield Workflow
 
-- Read `README.md`, `docs/development.md`, `docs/architecture.md`, `docs/foundry-vtt-source.md`, `docs/rules-source.md`, and `docs/character-sheet-source.md` before feature work. Read `docs/deployment.md` before any deployment-related work. Read `docs/foundry-local-dev.md`, `docs/foundry-testing.md`, and `docs/foundry-cloud.md` before changing the Foundry runtime.
+- Read `README.md`, `docs/development.md`, `docs/architecture.md`, `docs/foundry-vtt-source.md`, `docs/rules-source.md`, and `docs/character-sheet-source.md` before feature work. Read `docs/deployment.md` before any deployment-related work. Read `docs/foundry-local-dev.md`, `docs/foundry-testing.md`, and `docs/foundry-cloud.md` before changing the Foundry runtime or reporting browser E2E results.
 - Preserve unrelated dirty work. If files are already modified, inspect and build on the current state rather than reverting it.
 - Prefer one worker for code edits. Use additional agents or reviewers for read-only mapping, testing, security review, and architecture review.
 - For runtime behavior, separate local repo success from Foundry acceptance. Report whether validation was local-only, CI-backed, or checked in Foundry / Playwright.
 
 ## Verification Bar
 
-Before handoff, run `npm run verify` unless the change is documentation-only and the user explicitly accepts a narrower check. For changes that touch packaging, also run `npm run package:system`. For changes that touch Foundry runtime behavior, run `npm run foundry:e2e` when Docker and Foundry credentials exist; otherwise say that browser E2E was not run.
+Before handoff, run `npm run verify` unless the change is documentation-only and the user explicitly accepts a narrower check. For changes that touch packaging, also run `npm run package:system`. For changes under `.github/workflows/`, also run `npm run lint:workflows`. For changes that touch Foundry runtime behavior, run `npm run foundry:e2e` when Docker and Foundry credentials exist; otherwise say that browser E2E was not run.
 
 The Foundry runtime is Docker Compose + Felddy, pinned in `foundry/versions.json` to Foundry **14.367**. Persistent data is `foundry-data-v14/`. Do not commit Foundry binaries, `.env.foundry.local`, or license keys. Do not delete retired `foundry-app/` or `foundry-data/` directories. Repository `npm run verify` stays on Node 20/22.
 

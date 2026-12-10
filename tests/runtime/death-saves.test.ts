@@ -5,8 +5,7 @@ import {
   correctSurvivalDialog,
   deathSaveDialog,
 } from "../../src/runtime/death-saves";
-import { readSurvival } from "../../src/runtime/survival-transaction";
-import { applyHealth, type SurvivalStatus } from "../../src/rules/survival";
+import { applyHealth, readSurvival, type SurvivalStatus } from "../../src/rules/survival";
 import { inMemoryCharacter } from "../helpers/in-memory-actor";
 afterEach(() => vi.unstubAllGlobals());
 function setup(uuid = "Actor.death", hp = 0, status: SurvivalStatus = "dying") {
@@ -47,7 +46,7 @@ it("writes natural20 recovery once even when chat reporting fails", async () => 
   });
   await deathSaveDialog(actor);
   expect(actor.writes).toHaveLength(1);
-  expect(readSurvival(actor)).toMatchObject({ hp: 1, status: "alive" });
+  expect(readSurvival(actor.system)).toMatchObject({ hp: 1, status: "alive" });
 });
 it("writes the death save before posting its card, with the roll attached", async () => {
   const actor = setup();
@@ -55,7 +54,7 @@ it("writes the death save before posting its card, with the roll attached", asyn
   const atPost: Array<{ status: string; rolls: unknown }> = [];
   vi.stubGlobal("ChatMessage", {
     create: vi.fn(async (data: { rolls?: unknown[] }) => {
-      atPost.push({ status: readSurvival(actor).status, rolls: data.rolls?.length });
+      atPost.push({ status: readSurvival(actor.system).status, rolls: data.rolls?.length });
     }),
   });
   await deathSaveDialog(actor);
@@ -73,7 +72,7 @@ it("posts no death-save card and warns when the write fails", async () => {
   await deathSaveDialog(actor);
   expect(create).not.toHaveBeenCalled();
   expect(seen).toEqual(["DeathFailed"]);
-  expect(readSurvival(actor)).toMatchObject({ hp: 0, status: "dying" });
+  expect(readSurvival(actor.system)).toMatchObject({ hp: 0, status: "dying" });
 });
 it("rechecks ownership after the roll", async () => {
   const actor = setup();
@@ -95,7 +94,7 @@ it("refuses a death save when the Character changed during the roll", async () =
   rollNatural(9, () => Object.assign(actor.system, inMemoryCharacter({ hp: 5 }).system));
   await deathSaveDialog(actor);
   expect(seen).toEqual(["StateChanged"]);
-  expect(readSurvival(actor)).toMatchObject({ hp: 5, status: "alive" });
+  expect(readSurvival(actor.system)).toMatchObject({ hp: 5, status: "alive" });
 });
 it("records a death save for a linked actor and a token actor at 0 HP", async () => {
   for (const uuid of ["Actor.linked", "Scene.s.Token.t"]) {
@@ -104,7 +103,7 @@ it("records a death save for a linked actor and a token actor at 0 HP", async ()
     rollNatural(9);
     await deathSaveDialog(actor);
     expect(seen, uuid).toEqual([]);
-    expect(readSurvival(actor)).toMatchObject({
+    expect(readSurvival(actor.system)).toMatchObject({
       hp: 0,
       status: "dying",
       successes: 0,
@@ -115,13 +114,13 @@ it("records a death save for a linked actor and a token actor at 0 HP", async ()
 it("records a death save after damage drops a stale dying character to 0", async () => {
   for (const uuid of ["Actor.linked", "Scene.s.Token.t"]) {
     const actor = setup(uuid, 10, "dying");
-    const down = applyHealth(readSurvival(actor), "damage", 10);
+    const down = applyHealth(readSurvival(actor.system), "damage", 10);
     Object.assign(actor.system, inMemoryCharacter(down).system);
     const seen = captureWarnings();
     rollNatural(9);
     await deathSaveDialog(actor);
     expect(seen, uuid).toEqual([]);
-    expect(readSurvival(actor)).toMatchObject({ hp: 0, status: "dying", failures: 1 });
+    expect(readSurvival(actor.system)).toMatchObject({ hp: 0, status: "dying", failures: 1 });
   }
 });
 
@@ -130,7 +129,7 @@ it("lets the GM stabilize a Dying Character and clears the counters", async () =
   const actor = inMemoryCharacter({ hp: 0, status: "dying", failures: 2 });
   dialogReturns({ hp: 0, temp: 0, successes: 1, failures: 2, status: "stable" });
   await correctSurvivalDialog(actor);
-  expect(readSurvival(actor)).toMatchObject({ status: "stable", successes: 0, failures: 0 });
+  expect(readSurvival(actor.system)).toMatchObject({ status: "stable", successes: 0, failures: 0 });
 });
 
 it("warns and writes nothing for an inconsistent correction", async () => {
@@ -141,7 +140,7 @@ it("warns and writes nothing for an inconsistent correction", async () => {
   await correctSurvivalDialog(actor);
   expect(seen).toEqual(["ApplyFailed"]);
   expect(actor.writes).toEqual([]);
-  expect(readSurvival(actor)).toMatchObject({ hp: 5, status: "alive" });
+  expect(readSurvival(actor.system)).toMatchObject({ hp: 5, status: "alive" });
 });
 
 it("refuses Dying or Stable above 0 HP and tells the GM why, whatever the temporary HP", async () => {
@@ -157,7 +156,7 @@ it("refuses Dying or Stable above 0 HP and tells the GM why, whatever the tempor
     await correctSurvivalDialog(actor);
     expect(seen, status).toEqual([notice]);
     expect(actor.writes, status).toEqual([]);
-    expect(readSurvival(actor), status).toMatchObject({ hp: 5, temp: 4, status: "alive" });
+    expect(readSurvival(actor.system), status).toMatchObject({ hp: 5, temp: 4, status: "alive" });
   }
 });
 
@@ -173,8 +172,8 @@ it("clears only Temporary HP after confirmation", async () => {
   const actor = inMemoryCharacter({ hp: 7, temp: 4 });
   dialogReturns(null);
   await clearTempHpDialog(actor);
-  expect(readSurvival(actor).temp).toBe(4);
+  expect(readSurvival(actor.system).temp).toBe(4);
   dialogReturns(true);
   await clearTempHpDialog(actor);
-  expect(readSurvival(actor)).toMatchObject({ hp: 7, temp: 0, status: "alive" });
+  expect(readSurvival(actor.system)).toMatchObject({ hp: 7, temp: 0, status: "alive" });
 });
