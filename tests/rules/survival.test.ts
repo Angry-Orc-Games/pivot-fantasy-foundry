@@ -3,6 +3,9 @@ import {
   applyHealth,
   correctSurvival,
   effectiveSurvival,
+  readEffectiveSurvival,
+  readSurvival,
+  repairHp,
   resolveDeathSave,
   type SurvivalState,
 } from "../../src/rules/survival";
@@ -176,5 +179,94 @@ describe("Survival correction", () => {
     expect(() =>
       correctSurvival({ current: state(), requested: { ...requested, failures: 4 } }),
     ).toThrow(RangeError);
+  });
+
+  it("allows Dying at 0 HP while temporary HP remains", () => {
+    expect(
+      correctSurvival({
+        current: state(),
+        requested: { hp: 0, temp: 7, successes: 1, failures: 2, status: "dying" },
+      }),
+    ).toMatchObject({ status: "dying", hp: 0, temp: 7 });
+  });
+
+  it("refuses Dying above 0 HP with or without temporary HP", () => {
+    for (const temp of [0, 10]) {
+      expect(() =>
+        correctSurvival({
+          current: state(),
+          requested: { hp: 3, temp, successes: 0, failures: 0, status: "dying" },
+        }),
+      ).toThrow(RangeError);
+    }
+  });
+});
+
+describe("readSurvival", () => {
+  it("reads a stored system record", () => {
+    expect(
+      readSurvival({
+        attributes: {
+          hp: { value: 4, max: 9, temp: 2 },
+          deathSaves: { successes: 1, failures: 2, status: "dying" },
+        },
+      }),
+    ).toEqual({ hp: 4, max: 9, temp: 2, successes: 1, failures: 2, status: "dying" });
+  });
+
+  it("defaults missing fields and unknown status", () => {
+    expect(readSurvival({})).toEqual({
+      hp: 0,
+      max: 0,
+      temp: 0,
+      successes: 0,
+      failures: 0,
+      status: "unconfirmed",
+    });
+    expect(readSurvival({ attributes: { deathSaves: { status: "bogus" } } }).status).toBe(
+      "unconfirmed",
+    );
+  });
+
+  it("keeps a non-numeric amount so validation can refuse it", () => {
+    const stored = readSurvival({ attributes: { hp: { value: "abc", max: 10 } } });
+    expect(stored.hp).toBe("abc");
+  });
+});
+
+describe("readEffectiveSurvival", () => {
+  it("aligns a stale pairing: Dying above 0 HP reads as alive", () => {
+    expect(
+      readEffectiveSurvival({
+        attributes: {
+          hp: { value: 5, max: 10 },
+          deathSaves: { status: "dying", successes: 1, failures: 2 },
+        },
+      }),
+    ).toMatchObject({ status: "alive", successes: 0, failures: 0 });
+  });
+
+  it("reads Conscious at 0 HP with a max as dying", () => {
+    expect(
+      readEffectiveSurvival({
+        attributes: { hp: { value: 0, max: 10 }, deathSaves: { status: "alive" } },
+      }).status,
+    ).toBe("dying");
+  });
+});
+
+describe("repairHp", () => {
+  it("leaves a valid pair alone", () => {
+    expect(repairHp({ value: 4, max: 9 })).toEqual({ value: 4, max: 9 });
+  });
+  it("sets an invalid or zero max to the value", () => {
+    expect(repairHp({ value: 6, max: 0 })).toEqual({ value: 6, max: 6 });
+    expect(repairHp({ value: 6, max: -1 })).toEqual({ value: 6, max: 6 });
+    expect(repairHp({ value: 6, max: undefined })).toEqual({ value: 6, max: 6 });
+  });
+  it("treats an invalid value as 0 and clamps value to max", () => {
+    expect(repairHp({ value: undefined, max: 8 })).toEqual({ value: 0, max: 8 });
+    expect(repairHp({ value: -3, max: 8 })).toEqual({ value: 0, max: 8 });
+    expect(repairHp({ value: 12, max: 8 })).toEqual({ value: 8, max: 8 });
   });
 });
